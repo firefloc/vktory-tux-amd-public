@@ -1,5 +1,7 @@
 # VKtory
 
+**VKtory Tux AMD** est la branche de travail locale pour Linux et AMD. Le [wiki du projet](docs/wiki/README.md) présente les mesures, les décisions et les tâches ouvertes. Les [consignes agents](AGENTS.md) s’appliquent à l’ensemble du dépôt.
+
 VKtory runs an Xbox Series title on Linux under Wine/Proton, with a **direct Vulkan backend**
 instead of a Direct3D 12 translation layer. The name is VIctory + Vulkan: it is a fork of
 [VIctory](https://github.com/Marvisak/VIctory) (see [CREDITS.md](CREDITS.md)).
