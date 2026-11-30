@@ -143,6 +143,8 @@ be derived and are not ours to ship, so they are not in this repository. Point
 ./vktory.sh play
 ```
 
+`./vktory.sh play` démarre en manuel par défaut. `./vktory.sh play --auto` envoie automatiquement Entrée jusqu’à l’arrivée en jeu. `--manual` force le mode manuel même si un réglage `AUTOPRESS=1` est enregistré.
+
 `./vktory.sh save copy SOURCE COPIE` conserve un point de reprise. `./vktory.sh save use NOM` sélectionne le profil suivant. `./vktory.sh save import NOM DOSSIER` copie des données PE déjà présentes. Les profils et réglages restent hors du dépôt, dans `VKTORY_DATA/vktory-tux-amd` ou dans `VKTORY_CONTROL_DIR`. Les chemins du lanceur se configurent dans `vktory.conf`.
 
 ```sh

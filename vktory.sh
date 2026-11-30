@@ -5,7 +5,10 @@ root=$(cd -- "$(dirname -- "$0")" && pwd)
 
 usage() {
     cat <<'EOF'
-./vktory.sh play [DOSSIER_BIN]         Lance le jeu avec le profil actif
+./vktory.sh play [--manual|--auto] [DOSSIER_BIN]
+                                      Lance le jeu avec le profil actif
+                                      --manual désactive les appuis de démarrage
+                                      --auto envoie Entrée jusqu’à l’arrivée en jeu
 ./vktory.sh env [list]                 Affiche les réglages persistants
 ./vktory.sh env set NOM VALEUR         Enregistre un réglage
 ./vktory.sh env unset NOM              Retire le réglage enregistré
@@ -107,7 +110,13 @@ case $1 in
             *) die 'Usage : save list|new|use|copy|import';;
         esac;;
     play)
-        [[ $# -le 2 ]] || die 'Usage : play [DOSSIER_BIN]'
+        shift
+        startup_keys=
+        case ${1:-} in
+            --manual) startup_keys=0; shift;;
+            --auto) startup_keys=1; shift;;
+        esac
+        [[ $# -le 1 && ${1:-} != --* ]] || die 'Usage : play [--manual|--auto] [DOSSIER_BIN]'
         lock_state
         mkdir -p -- "$VKTORY_PREFIX"
         exec 8>"$VKTORY_PREFIX/.vktory-play.lock"
@@ -127,10 +136,14 @@ case $1 in
                     printf 'export %s=%q\n' "$key" "${line#*=}"
                 done < "$settings"
             fi
+            if [[ -n $startup_keys ]]; then
+                printf 'export AUTOPRESS=%s\n' "$startup_keys"
+            else
+                printf '%s\n' 'export AUTOPRESS=${AUTOPRESS:-0}'
+            fi
             printf 'export VICTORY_DATA_DIR=%q\n' "Z:${profile//\//\\}"
         } > "$conf"
         printf 'Profil actif : %s\n' "$active"
-        shift
         VKTORY_CONFIG=$conf "$root/tools/play.sh" "$@";;
     *) usage >&2; exit 1;;
 esac

@@ -69,7 +69,7 @@ run() {
 echo "run folder $D (build $(cat "$B/commit.txt" 2>/dev/null || echo '?'))"
 if [ "${VKTORY_LOCK:-0}" = 1 ]; then
     export -f run autopress
-    export B D
+    export B D VKTORY_ROOT
     "$VKTORY_ROOT/tools/lock.sh" gpu play bash -c run
 else
     run
