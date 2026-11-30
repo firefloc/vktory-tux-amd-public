@@ -42,19 +42,25 @@ def mono_anchor():
 
 off_w = mono_anchor()
 world = None
-for l in open(os.path.join(D, 'autorun.txt')):
+autorun = next((p for name in ('autorun.txt', 'autopress.txt') if os.path.isfile(p := os.path.join(D, name))), None)
+for l in open(autorun) if autorun else ():
     m = re.search(r'in the world at (\d+):(\d+):(\d+)', l)
     if m:
-        d = time.localtime(os.stat(os.path.join(D, 'autorun.txt')).st_mtime)
+        d = time.localtime(os.stat(autorun).st_mtime)
         world = (time.mktime((d.tm_year, d.tm_mon, d.tm_mday, int(m[1]), int(m[2]), int(m[3]), 0, 0, -1)) - off_w) * 1e9
         break
 
 # --- lat trace -----------------------------------------------------------------------------------------------
-ev = []; slow = []; period = 10000; labels = {}; frec = {}; frec_t = {}
+ev = []; slow = []; period = 10000; labels = {}; frec = {}; frec_t = {}; pipe_events = []
 for l in open(os.path.join(D, 'lat.txt'), errors='replace'):
     p = l.split(None, 3)
     if len(p) < 3: continue
     k = p[1]
+    if k in ('pneed', 'pready', 'pxlwait', 'pqueue', 'pwork', 'pdone', 'pcreate'):
+        args = p[3].split() if len(p) == 4 else []
+        if p[0].isdigit() and p[2].isdigit() and len(args) == (3 if k == 'pneed' else 1):
+            pipe_events.append((int(p[0]), k, int(p[2]), args))
+        continue
     if k == 'slowbatch': slow.append((int(p[0]), l.split(' ', 2)[2].strip())); continue
     if k == 'frlabel': labels[int(p[2])] = p[3].strip() if len(p) > 3 else ''; continue
     if k == 'frec':
@@ -247,6 +253,7 @@ for x in frames:
 # ranking. With a warmed cache any of them during gameplay is a precompilation gap (a finding).
 fresh = lambda x: x['fr'].get('pexl', 0) or x['fr'].get('xl', 0) or x['fr'].get('pipe', 0)
 ovlf = [x for x in frames if fresh(x)]
+all_times = sorted(x['f'] for x in frames)
 frames = [x for x in frames if not fresh(x)]
 
 # --- perf samples ---------------------------------------------------------------------------------------------
@@ -336,6 +343,59 @@ if PERF and os.path.exists(pd):
 smp_t = [s[0] for s in samples]
 
 # --- report ---------------------------------------------------------------------------------------------------
+def report_pipeline_waits(events, lo, hi):
+    active = {}; waits = []; jobs = collections.defaultdict(dict)
+    for t, kind, key, args in sorted(events):
+        if kind == 'pneed':
+            origin, pending, stable_key = args
+            active[key] = dict(start=t, origin=origin, pending=pending == '1', key=stable_key, xl=0)
+        elif kind == 'pready':
+            if wait := active.pop(key, None):
+                if lo <= wait['start'] < hi:
+                    waits.append(dict(wait, end=t, id=key, ok=args[0] == '1'))
+        elif kind == 'pxlwait':
+            if wait := active.get(key):
+                wait['xl'] += int(args[0])
+        else:
+            job = jobs[key]
+            job[kind] = t
+            if kind == 'pcreate':
+                job['vk_ns'] = int(args[0]) * 1000
+            else:
+                job['id'] = int(args[0])
+    by_id = collections.defaultdict(list)
+    for j in jobs.values():
+        if 'id' in j:
+            by_id[j['id']].append(j)
+    totals = collections.Counter(); counts = collections.Counter()
+    for w in waits:
+        start, end = w['start'], w['end']
+        def overlap(a, b):
+            return max(0, min(b, end) - max(a, start)) / 1e6
+        w['ms'] = (end - start) / 1e6
+        w['queue'] = w['vk'] = 0.0
+        for job in by_id[w['id']]:
+            if 'pqueue' in job:
+                w['queue'] += overlap(job['pqueue'], job.get('pwork', end))
+            if 'pcreate' in job:
+                w['vk'] += overlap(job['pcreate'] - job['vk_ns'], job['pcreate'])
+        label = f"{w['origin']}/{'already-pending' if w['pending'] else 'on-demand'}"
+        totals[label] += w['ms']
+        counts[label] += 1
+    open_count = sum(lo <= w['start'] < hi for w in active.values())
+    print(f'pipeline first-use trace: {len(waits)} completed, {open_count} still open; draw wait ms and count by catalog/initial state: '
+          + ', '.join(f'{name} {ms:.1f} ({counts[name]})' for name, ms in totals.most_common()))
+    for w in sorted(waits, key=lambda w: -w['ms'])[:N]:
+        print(f"  {w['ms']:8.1f} ms  {w['origin']:9} {'pending' if w['pending'] else 'demand ':7} "
+              f"shader wait {w['xl']/1000:7.1f} ms, job queue {w['queue']:7.1f} ms, vkCreate {w['vk']:7.1f} ms; "
+              f"{'ready' if w['ok'] else 'unavailable'} id={w['id']:#x} key={w['key']}")
+
+
+if pipe_events:
+    report_pipeline_waits(pipe_events, world + A * 1e9, world + B * 1e9)
+if ovlf and all_times:
+    print(f'{len(all_times)} frames including fresh shader work: mean {sum(all_times)/len(all_times):.1f} ms, '
+          f'p99 {all_times[int(.99*len(all_times))]:.1f} ms, max {all_times[-1]:.1f} ms')
 fs = sorted(x['f'] for x in frames)
 if not fs: sys.exit('no frames in the window')
 pc = lambda q: fs[min(len(fs) - 1, int(q * len(fs)))]

@@ -30,6 +30,8 @@ use frame::objects::PipelineInfo;
 #[derive(Default)]
 pub struct Warm {
     known: FxSet<[u8; 16]>,
+    /// Only with VKB_LAT, keep the keys from before this run distinct from those learned in it.
+    previous: FxSet<[u8; 16]>,
     /// Whether the list of earlier runs is in, and pipelines the title created before that.
     loaded: bool,
     unjudged: Vec<(u64, [u8; 16], PipelineInfo)>,
@@ -47,6 +49,13 @@ impl Warm {
     /// Whether a draw used the pipeline with `key` in an earlier run (or this one).
     pub fn is_known(&self, key: &[u8; 16]) -> bool {
         self.known.contains(key)
+    }
+
+    pub(crate) fn trace_origin(&self, key: &[u8; 16]) -> &'static str {
+        if !self.loaded { "loading" }
+        else if self.previous.contains(key) { "recorded" }
+        else if self.known.contains(key) { "seen" }
+        else { "new" }
     }
 
     /// The title created pipeline `id` (key `key`): `Some(true)` known, `Some(false)` not, `None`
@@ -71,6 +80,9 @@ impl Warm {
 
     /// The list of earlier runs is read: the pipelines created meanwhile whose key it has.
     pub fn loaded(&mut self, keys: Vec<[u8; 16]>) -> Vec<(u64, [u8; 16], PipelineInfo)> {
+        if crate::lat::on() {
+            self.previous.extend(keys.iter().copied());
+        }
         self.known.extend(keys);
         self.loaded = true;
         let known = &self.known;

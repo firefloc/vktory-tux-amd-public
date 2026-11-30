@@ -331,6 +331,14 @@ maintainer from reports; the owning or next agent fills in the exact commands.
   frame whose present step falls between from_s and to_s seconds after the FIRST present (the frec line's clock, not
   world seconds: take it from run 1's frames.py output), reports logged only for frames >= min_ms (`gpuprof: frame of
   present N follows` then gpuprof's lines in vk.log); frec lines of profiled frames carry `prof=1`.
+- **Pipeline waits:** when `VKB_LAT` is set, the same reader ranks waits at an object's first blocking use. It
+  splits the catalog status (`recorded` at startup, `seen` earlier in this run, `new`, or catalog unavailable),
+  whether a job was already pending, waiting for vkback translation, queue time and wall time inside
+  `vkCreate*Pipelines`. The latter two are clipped to the draw's wait. PE translation misses are still counted
+  per frame. The report also includes the p99 with fresh shader work. Use an absolute `lat.txt` path in the
+  run directory, or link `<run>/lat.txt` to the trace. `play.sh` runs use `autopress.txt` for the world marker.
+  The existing `vkback-lat` writer performs file I/O. Timings inside Vulkan include the driver's internal waits,
+  and startup catalog membership alone does not establish a driver cache hit.
 - **Where:** vkback `frec.rs` (record, PE-note ring, arming; hooked in live/present.rs), own time `lat::own_time`
   (called from `pf_span`, lib.rs), counters in pipejob.rs `make`, xlate.rs `run`, vkback-unix `live_events`/
   `live_frame` (`OP_LIVE_FRAME`, codes.rs); PE side victory-gpu vklive.rs `frame_note` (queue.rs present),

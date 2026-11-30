@@ -171,6 +171,74 @@ impl Hold {
 }
 
 impl VulkanBackend {
+    pub(crate) fn build_pipeline(&mut self, id: u64) -> Result<(), NotMade> {
+        if self.warm_started.remove(&id) {
+            self.pf_count("warm: a draw's pipeline was started early (built or being made)");
+        }
+        if self.built.contains_key(&id) {
+            return Ok(());
+        }
+        if self.hold.is_stuck(id) {
+            return self.stuck_draw(id);
+        }
+        let key = self.pipelines.get(&id).and_then(|info| crate::warm::key(info, &self.cfg.shaders));
+        let tracing = self.live && crate::lat::on();
+        if tracing {
+            let origin = match (&self.warm, &key) {
+                (Some(w), Some(k)) => w.trace_origin(k),
+                (None, _) => "disabled",
+                (_, None) => "unkeyed",
+            };
+            let key_text = key.as_ref().map_or_else(|| "-".into(), |k| crate::shaderstore::hex(k));
+            let pending = u8::from(self.making.contains_key(&id));
+            crate::lat::ev_text("pneed", &format!("{id} {origin} {pending} {key_text}"));
+        }
+        // A draw wants it: its key goes on the warm-up list for the next run.
+        if let Some(k) = key {
+            self.warm_used(k);
+        }
+        self.store_used(id);
+        self.hold_want(id);
+        let t0 = crate::tick::Tick::now();
+        let mut r = self.build_pipeline_inner(id, true);
+        if r == Err(NotMade::Being(Being::AgainWithoutRect)) {
+            // Refused with the rectangle geometry stage: made again without it, waited for too.
+            r = self.build_pipeline_inner(id, true);
+        }
+        self.wait_over();
+        self.pf("build: pipeline (translate lookup + vkCreate)", t0);
+        // A job still being made here was given up; later draws must not wait on it again.
+        if let Err(NotMade::Being(_)) = r {
+            self.gave_up(id);
+        }
+        if tracing {
+            crate::lat::ev("pready", id, u64::from(r.is_ok()));
+        }
+        r
+    }
+
+    pub(crate) fn pipeline_shaders(&mut self, id: u64, info: &frame::objects::PipelineInfo, wait: bool) -> Result<(), NotMade> {
+        let mut began = None;
+        let result = loop {
+            match self.translations_pending(info, wait) {
+                Ok(false) => break Ok(()),
+                Err(e) => break Err(e),
+                Ok(true) if !wait => break Err(NotMade::Being(Being::Translating)),
+                Ok(true) => {}
+            }
+            if crate::lat::on() {
+                began.get_or_insert_with(Instant::now);
+            }
+            if !self.wait_translation("wait: shaders translating") {
+                break Err(NotMade::Being(Being::Translating));
+            }
+        };
+        if let Some(t0) = began {
+            crate::lat::ev("pxlwait", id, t0.elapsed().as_micros() as u64);
+        }
+        result
+    }
+
     /// A draw or dispatch asked for pipeline `id` and it is not built: it joins the batch.
     pub(crate) fn hold_want(&mut self, id: u64) {
         if self.live {

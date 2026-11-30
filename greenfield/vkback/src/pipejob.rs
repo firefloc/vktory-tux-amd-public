@@ -151,7 +151,9 @@ pub fn subgroup_size(w: crate::shader::Waves, subgroups: bool) -> Option<u32> {
 /// Makes the pipeline of `job` (any thread).
 pub fn make(dev: &ash::Device, cache: vk::PipelineCache, job: &Job) -> Result<vk::Pipeline, String> {
     let t0 = std::time::Instant::now();
+    crate::lat::ev("pwork", job.n, job.id);
     let r = make_with(dev, cache, job, vk::PipelineCreateFlags::empty());
+    crate::lat::ev("pdone", job.n, job.id);
     crate::frec::add(crate::frec::C::PipeN, 1);
     crate::frec::add(crate::frec::C::PipeUs, t0.elapsed().as_micros() as u64);
     r
@@ -214,10 +216,11 @@ pub fn make_with(dev: &ash::Device, cache: vk::PipelineCache, job: &Job, extra: 
             sci.push(ci);
         }
         let r = match &job.gfx {
-            Some(g) => make_gfx(dev, cache, g, &sci, job.layout, &uses),
+            Some(g) => make_gfx(dev, cache, job, g, &sci, &uses),
             None => {
                 let ci = vk::ComputePipelineCreateInfo::default().flags(vk::PipelineCreateFlags::DESCRIPTOR_BUFFER_EXT | extra).stage(sci[0]).layout(job.layout);
-                dev.create_compute_pipelines(cache, &[ci], None).map(|p| p[0]).map_err(|(_, e)| format!("compute pipeline: {e}"))
+                trace_create(job.n, || dev.create_compute_pipelines(cache, &[ci], None))
+                    .map(|p| p[0]).map_err(|(_, e)| format!("compute pipeline: {e}"))
             }
         };
         for m in modules {
@@ -228,6 +231,16 @@ pub fn make_with(dev: &ash::Device, cache: vk::PipelineCache, job: &Job, extra: 
         }
         r
     }
+}
+
+/// Time the Vulkan call alone, outside the worker's SPIR-V reads and module setup.
+fn trace_create<T>(request: u64, create: impl FnOnce() -> T) -> T {
+    let start = crate::lat::on().then(std::time::Instant::now);
+    let result = create();
+    if let Some(start) = start {
+        crate::lat::ev("pcreate", request, start.elapsed().as_micros() as u64);
+    }
+    result
 }
 
 /// Dynamic state of every graphics pipeline, recorded at each draw (`pipestate::ListState::record`).
@@ -270,7 +283,7 @@ pub(crate) fn depth_clip(clip: bool, ext: bool) -> (bool, Option<vk::PipelineRas
     }
 }
 
-fn make_gfx(dev: &ash::Device, cache: vk::PipelineCache, gx: &Gfx, sci: &[vk::PipelineShaderStageCreateInfo], layout: vk::PipelineLayout, uses: &crate::pipestate::SpirvUses) -> Result<vk::Pipeline, String> {
+fn make_gfx(dev: &ash::Device, cache: vk::PipelineCache, job: &Job, gx: &Gfx, sci: &[vk::PipelineShaderStageCreateInfo], uses: &crate::pipestate::SpirvUses) -> Result<vk::Pipeline, String> {
     use crate::fmt;
     let g = &gx.g;
     let vi = vk::PipelineVertexInputStateCreateInfo::default().vertex_binding_descriptions(&gx.vbinds).vertex_attribute_descriptions(&gx.vattrs);
@@ -407,8 +420,9 @@ fn make_gfx(dev: &ash::Device, cache: vk::PipelineCache, gx: &Gfx, sci: &[vk::Pi
     if !is_mesh {
         ci = ci.vertex_input_state(&vi).input_assembly_state(&ia);
     }
-    let ci = ci.viewport_state(&vp).rasterization_state(&rs).multisample_state(&ms).depth_stencil_state(&ds).color_blend_state(&cb).dynamic_state(&dy).layout(layout).push_next(&mut ri);
-    unsafe { dev.create_graphics_pipelines(cache, &[ci], None) }.map(|p| p[0]).map_err(|(_, e)| format!("graphics pipeline: {e}"))
+    let ci = ci.viewport_state(&vp).rasterization_state(&rs).multisample_state(&ms).depth_stencil_state(&ds).color_blend_state(&cb).dynamic_state(&dy).layout(job.layout).push_next(&mut ri);
+    trace_create(job.n, || unsafe { dev.create_graphics_pipelines(cache, &[ci], None) })
+        .map(|p| p[0]).map_err(|(_, e)| format!("graphics pipeline: {e}"))
 }
 
 /// The workers: jobs in, results out (with a condition variable for whoever waits).
@@ -500,10 +514,14 @@ impl Workers {
         if q.closed {
             return Err(job);
         }
+        let queued = crate::lat::on().then(|| (crate::lat::now_ns(), job.n, job.id));
         if urgent { q.urgent.push_back(job) } else { q.warm.push_back(job) }
         drop(q);
         // All: a waiting worker above the active count would take the wake-up and wait again.
         self.queue.1.notify_all();
+        if let Some((at, request, id)) = queued {
+            crate::lat::ev_at(at, "pqueue", request, id);
+        }
         Ok(())
     }
 

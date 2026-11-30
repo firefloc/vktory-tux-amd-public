@@ -2202,40 +2202,6 @@ impl VulkanBackend {
         // (only the written prefix is cleared; groups are written from index 0 upwards)
     }
 
-    fn build_pipeline(&mut self, id: u64) -> Result<(), pipewait::NotMade> {
-        use pipewait::{Being, NotMade};
-        if self.warm_started.remove(&id) {
-            self.pf_count("warm: a draw's pipeline was started early (built or being made)");
-        }
-        if self.built.contains_key(&id) {
-            return Ok(());
-        }
-        if self.hold.is_stuck(id) {
-            // Given up before: not waited for again (pipewait.rs `stuck_draw`).
-            return self.stuck_draw(id);
-        }
-        // A draw wants it: its key goes on the warm-up list for the next run.
-        if let Some(k) = self.pipelines.get(&id).and_then(|info| warm::key(info, &self.cfg.shaders)) {
-            self.warm_used(k);
-        }
-        self.store_used(id);
-        self.hold_want(id);
-        let t0 = crate::tick::Tick::now();
-        let mut r = self.build_pipeline_inner(id, true);
-        if r == Err(NotMade::Being(Being::AgainWithoutRect)) {
-            // Refused with the rectangle geometry stage: made again without it, waited for too.
-            r = self.build_pipeline_inner(id, true);
-        }
-        self.wait_over();
-        self.pf("build: pipeline (translate lookup + vkCreate)", t0);
-        // Only a wait given up (pipewait `STUCK`), or a job past it, leaves a pipeline being made
-        // here: the draw is dropped and the pipeline is stuck from now on (`stuck_draw`).
-        if let Err(NotMade::Being(_)) = r {
-            self.gave_up(id);
-        }
-        r
-    }
-
     /// Live: the warm-up list (`warm`), empty until the start read brings the store's pipelines
     /// (`warm_loaded`). None without a pipeline cache, as before.
     pub fn warm_init(&mut self) {
@@ -2330,11 +2296,7 @@ impl VulkanBackend {
         // (pipeline/host.rs:502-504 `s.translated()?` in `HostPipeline::new`) and `ready` drops past
         // `wait_budget` (pipeline/make.rs:352-401, 433-490); vkback does not drop (pipewait.rs).
         if self.live {
-            while self.translations_pending(&info, wait)? {
-                if !wait || !self.wait_translation("wait: shaders translating") {
-                    return Err(pipewait::NotMade::Being(pipewait::Being::Translating));
-                }
-            }
+            self.pipeline_shaders(id, &info, wait)?;
         }
         let rect_gs = if self.rect_refused.contains(&id) { None } else { self.rect_stage(&info, wait)? };
         self.building = id;

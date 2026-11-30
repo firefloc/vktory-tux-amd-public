@@ -91,3 +91,11 @@ Done: zero drops, overlay, workers, store + warm step + seeding + script wiring 
 Open, in order: (1) prison black picture / exit above (blocks this branch as a play candidate);
 (2) flicker in dark interior scenes; (3) store warm-up budget before the world; (4) hair seam pair.
 Runs: <scratch>/cold/{a1,a2,p0,p1,p2,p3}; bin: <scratch>/cold/bin.
+
+## First-use tracing on RADV (2026-11-30)
+
+With `f26505c` and local diagnostics on the RX 7900 XTX, the cell run's longest first-use waits were on keys
+absent from the startup catalog. One known key separately waited 127 ms in the job queue. The replay with
+the enriched store and caches recorded no fresh shader translations in the first 55 world seconds. The
+first-use trace distinguishes the queue, vkback translation, and the time inside the Vulkan pipeline
+creation call. See [the experiment and its limits](../wiki/precompilation.md#premier-passage-et-rejeu-de-la-cellule).
