@@ -50,7 +50,8 @@ fn closed_texture_list_reads_the_latest_title_bytes() {
     let cfg = crate::Config { tools, capture: "/tmp".into(), shaders: vec![], skip_upload: Default::default(), heap_slots: 1024, heap_addrs: Default::default() };
     let be = VulkanBackend::with_dev(cfg, dev, Some(tm)).unwrap();
     let mut live = Live::new(be, Box::new(|s| eprintln!("{s}")));
-    let desc = ResourceDesc { dimension: 3, alignment: 0, width: 4, height: 4, depth_or_array: 1, mips: 1, format: 28, samples: 1, quality: 0, layout: 1, flags: 0 };
+    // layout 0 + 2D + no flags maps to SW_4KB_S (tiled, non-XOR): the source is a copied image, not an in-place linear alias, so only TexWatch/refresh can make CPU writes visible.
+    let desc = ResourceDesc { dimension: 3, alignment: 0, width: 4, height: 4, depth_or_array: 1, mips: 1, format: 28, samples: 1, quality: 0, layout: 0, flags: 0 };
     let (queue, list) = (1, 2);
     for (id, kind) in [(queue, Kind::Queue { desc_type: 0, extended: false }), (list, Kind::List { kind: 0, extended: false })] {
         live.objects.by_id.insert(id, vec![Object { id, kind, entry: None, created: 0, gone: None, in_window: true, addresses: vec![] }]);
@@ -58,7 +59,7 @@ fn closed_texture_list_reads_the_latest_title_bytes() {
     let mut results = Vec::new();
     for case in 0..3u64 {
         let (src, dst) = (10 + 2 * case, 11 + 2 * case);
-        let target = ResourceDesc { flags: 1, ..desc };
+        let target = ResourceDesc { layout: 1, flags: 1, ..desc };
         for (id, d, addr) in [(src, desc, Some(source as u64)), (dst, target, None)] {
             let resource = ResourceInfo { desc: Some(d), address: addr, size: 64, size_is_estimate: true, heap: None };
             live.objects.by_id.insert(id, vec![Object { id, kind: Kind::Resource(resource), entry: None, created: 0, gone: None, in_window: true, addresses: vec![] }]);
@@ -69,6 +70,7 @@ fn closed_texture_list_reads_the_latest_title_bytes() {
         record_copy(&mut live, seq, list, dst, src);
         execute(&mut live, seq + 3, queue, list);
         assert_eq!(live.be.read_image(dst).unwrap().0.as_slice(), &[0x36_u8; 64]);
+        assert!(live.be.texw.watched(src), "case {case}: source must be on the TexWatch path");
         record_copy(&mut live, seq + 4, list, dst, src);
         if case != 0 {
             let at = if case == 1 { source } else { alias };
