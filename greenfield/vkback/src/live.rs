@@ -27,6 +27,8 @@ use frame::views::{Resolved, TargetRecord, ViewTable};
 use crate::fx::{FxNew, HashMap};
 use std::sync::{Arc, Mutex};
 use vicrec::event::{Entry, Event, Parsed};
+#[cfg(test)]
+mod texture_tests;
 mod liststage;
 mod slots;
 mod storestart;
