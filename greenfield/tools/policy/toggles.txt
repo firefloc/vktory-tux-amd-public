@@ -141,6 +141,7 @@ VICTORY_MESH_OUTPUT_STRICT               gpu
 VICTORY_OPEN_ONE_VIEW                    gpu
 VICTORY_PAGE_PARTS                       gpu
 VICTORY_PAGE_WRITES                      gpu
+VICTORY_PC_CONTROLS                      option opt into raw mouse input on the keyboard pad (victory-hle gameinput/mouse.rs)
 VICTORY_PLACED_FILLER                    gpu
 VICTORY_PORT_DESCRIPTORS                 gpu
 VICTORY_PORT_DESCRIPTORS_CHECK           gpu

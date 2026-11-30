@@ -21,6 +21,9 @@ use super::xasync::{E_INVALIDARG, E_NOTIMPL};
 use super::xgameruntime::{HRESULT, S_OK};
 use crate::{HleExport, HleModule};
 
+#[cfg(windows)]
+pub(super) mod mouse;
+
 /// The documented errors.
 pub const DEVICE_DISCONNECTED: HRESULT = 0x838A_0001_u32 as i32;
 pub const DEVICE_NOT_FOUND: HRESULT = 0x838A_0002_u32 as i32;
@@ -111,6 +114,9 @@ trait Source: Send {
     fn pad(&mut self, slot: usize) -> Option<PadState>;
     /// Keys held down; none while the title's window lacks focus.
     fn keys(&mut self) -> Vec<KeyState>;
+    fn mouse_pad(&mut self) -> PadState {
+        PadState::default()
+    }
     /// Motor speeds: low frequency (left), high frequency (right).
     fn rumble(&mut self, slot: usize, low: u16, high: u16);
 }
@@ -134,6 +140,22 @@ fn fallback(keys: &[KeyState]) -> PadState {
         left_y: on(b'W') - on(b'S'),
         right_x: on(b'L') - on(b'J'),
         right_y: on(b'I') - on(b'K'),
+    }
+}
+
+#[cfg(any(windows, test))]
+fn mouse_pad(dx: i32, dy: i32, elapsed: Duration, buttons: u8) -> PadState {
+    // Whiplash's default sensitivity: 1,200 counts/s gives full stick travel.
+    let scale = 1_200.0 * elapsed.as_secs_f32().max(0.001);
+    let x = dx as f32 / scale;
+    let y = -(dy as f32) / scale;
+    let radius = x.hypot(y).max(1.0);
+    PadState {
+        left_trigger: f32::from((buttons >> 1) & 1),
+        right_trigger: f32::from(buttons & 1),
+        right_x: x / radius,
+        right_y: y / radius,
+        ..PadState::default()
     }
 }
 
@@ -443,15 +465,18 @@ impl Hub {
 
     /// Reads the host once; device callbacks run on the calling thread.
     fn poll(&self) {
-        let (pads, keys) = {
+        let (pads, keys, mouse) = {
             let mut source = lock(&self.source);
             let pads: [_; PADS] = std::array::from_fn(|slot| source.pad(slot));
-            (pads, source.keys())
+            (pads, source.keys(), source.mouse_pad())
         };
         for vk in hotkeys_down(&keys) {
             victory_gpu::hotkey(vk);
         }
-        let events = self.state().poll(&self.devices, self.one_pad, pads, keys);
+        let stand_in = merged(fallback(&keys), mouse);
+        let events = self
+            .state()
+            .poll(&self.devices, self.one_pad, pads, keys, stand_in);
         self.deliver(events);
     }
 
@@ -497,11 +522,12 @@ impl State {
         one_pad: bool,
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
+        stand_in: PadState,
     ) -> Vec<Event> {
         let now = now();
         let mut events = std::mem::take(&mut self.pending);
         if one_pad {
-            let pad = pads.into_iter().flatten().fold(fallback(&keys), merged);
+            let pad = pads.into_iter().flatten().fold(stand_in, merged);
             self.update(devices, FALLBACK, Some(Value::Pad(pad)), now, &mut events);
             self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
             return events;
@@ -510,7 +536,7 @@ impl State {
         for (slot, pad) in pads.into_iter().enumerate() {
             self.update(devices, slot, pad.map(Value::Pad), now, &mut events);
         }
-        let fallback = (!any_pad).then(|| Value::Pad(fallback(&keys)));
+        let fallback = (!any_pad).then_some(Value::Pad(stand_in));
         self.update(devices, FALLBACK, fallback, now, &mut events);
         self.update(devices, KEYBOARD, Some(Value::Keys(keys)), now, &mut events);
         events
@@ -1196,6 +1222,10 @@ mod host {
     }
 
     impl Source for Host {
+        fn mouse_pad(&mut self) -> PadState {
+            super::mouse::take()
+        }
+
         fn pad(&mut self, slot: usize) -> Option<PadState> {
             if self.empty_until[slot].is_some_and(|until| Instant::now() < until) {
                 return None;
@@ -1425,6 +1455,7 @@ mod tests {
     struct FakeHost {
         pads: [Option<PadState>; PADS],
         keys: Vec<KeyState>,
+        mouse: PadState,
         rumble: Vec<(usize, u16, u16)>,
     }
 
@@ -1437,6 +1468,9 @@ mod tests {
         fn keys(&mut self) -> Vec<KeyState> {
             self.0.lock().unwrap().keys.clone()
         }
+        fn mouse_pad(&mut self) -> PadState {
+            self.0.lock().unwrap().mouse
+        }
         fn rumble(&mut self, slot: usize, low: u16, high: u16) {
             self.0.lock().unwrap().rumble.push((slot, low, high));
         }
@@ -1444,6 +1478,33 @@ mod tests {
 
     fn fake() -> (&'static Hub, Arc<Mutex<FakeHost>>) {
         fake_with(false)
+    }
+
+    #[test]
+    fn mouse_and_keys_share_the_existing_stand_in() {
+        let (hub, host) = fake_with(true);
+        let mouse = mouse_pad(60, -60, POLL, 0b01);
+        assert!((mouse.right_x.hypot(mouse.right_y) - 1.0).abs() < 1e-6);
+        assert!(mouse.right_x > 0.0 && mouse.right_y > 0.0);
+        assert_eq!((mouse.left_trigger, mouse.right_trigger), (0.0, 1.0));
+        {
+            let mut host = host.lock().unwrap();
+            host.mouse = mouse;
+            host.keys = vec![key(b'W'), key(b'Z')];
+        }
+        hub.poll();
+        let state = hub.state();
+        let Value::Pad(pad) = &state.slots[FALLBACK].history.back().unwrap().value else {
+            panic!("stand-in must report a pad reading");
+        };
+        assert_eq!(
+            *pad,
+            PadState {
+                left_y: 1.0,
+                left_trigger: 1.0,
+                ..mouse
+            }
+        );
     }
 
     fn fake_with(one_pad: bool) -> (&'static Hub, Arc<Mutex<FakeHost>>) {
