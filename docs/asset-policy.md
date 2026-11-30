@@ -40,6 +40,9 @@ maintainer's dump), `test_titles`, and `cache_dir` for everything derived
 ## Enforcement
 
 1. `.gitignore` keeps common data types out of `git status`.
+   Keep custom run folders outside the checkout. The default `VKTORY_RUNS` is
+   under `VKTORY_DATA`. Agent state and personal overrides stay local, while the
+   shared `AGENTS.md` and `CLAUDE.md` are versioned.
 2. `cargo xtask policy` (run by the pre-commit hook; install with
    `cargo xtask install-hooks`) is an allowlist: files must have an allowed
    type, be under 640 KiB, contain no binary data or known binary

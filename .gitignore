@@ -14,6 +14,51 @@
 # Local configuration (contains paths to YOUR files)
 /victory.toml
 /vktory.conf
+/.env
+/.env.*
+!/.env.example
+
+# Runtime output and local save profiles
+/run/
+/runs/
+/logs/
+/save/
+/saves/
+/profiles/
+/traces/
+/captures/
+/screenshots/
+/cores/
+/crash-dumps/
+/proton/
+/shader-store/
+/scratch/
+*.log
+*.log.*
+*.core
+*.dmp
+*.dump
+*.trace
+perf.data*
+log.txt
+lat.txt
+keys.txt
+autopress.txt
+store-warm.txt
+shot-*.ppm
+shot-mark*.png
+
+# Local agent state and personal overrides. AGENTS.md and CLAUDE.md are shared.
+/.agents/
+/.claude/
+/.codex/
+/.hermes/
+/.serena/
+/.superpowers/
+/.mcp.json
+AGENTS.local.md
+CLAUDE.local.md
+HERMES.local.md
 
 # Places people tend to drop data into. Keep data outside the repo instead.
 /game/
