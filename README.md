@@ -135,6 +135,16 @@ be derived and are not ours to ship, so they are not in this repository. Point
 
 ## Running
 
+`./vktory.sh` gère les réglages et profils de sauvegarde locaux. Depuis un `vktory.conf` configuré :
+
+```bash
+./vktory.sh env set VICTORY_PC_CONTROLS 1
+./vktory.sh save new partie-vierge
+./vktory.sh play
+```
+
+`./vktory.sh save copy SOURCE COPIE` conserve un point de reprise. `./vktory.sh save use NOM` sélectionne le profil suivant. `./vktory.sh save import NOM DOSSIER` copie des données PE déjà présentes. Les profils et réglages restent hors du dépôt, dans `VKTORY_DATA/vktory-tux-amd` ou dans `VKTORY_CONTROL_DIR`. Les chemins du lanceur se configurent dans `vktory.conf`.
+
 ```sh
 tools/play.sh            # store warm-up, then the title; press-A is automatic until the world shows
 RUN_SECS=300 tools/play.sh
