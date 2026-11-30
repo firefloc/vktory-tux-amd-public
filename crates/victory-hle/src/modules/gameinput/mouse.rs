@@ -29,10 +29,21 @@ struct Mouse {
 static MOUSE: LazyLock<Mutex<Mouse>> = LazyLock::new(Mutex::default);
 
 /// `VICTORY_PC_CONTROLS=1` opts into capturing the desktop pointer for the
-/// stand-in pad. Keep the opt-in while automatic capture is user-selectable.
+/// stand-in pad in the default single-pad mode. With `VICTORY_ONE_PAD=0`,
+/// capture stays off and a warning is logged once. Keep the opt-in while
+/// automatic capture is user-selectable.
 fn enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("VICTORY_PC_CONTROLS").is_some_and(|value| value == "1"))
+    *ON.get_or_init(|| {
+        if !std::env::var_os("VICTORY_PC_CONTROLS").is_some_and(|value| value == "1") {
+            return false;
+        }
+        if !super::one_pad() {
+            tracing::warn!("VICTORY_PC_CONTROLS=1 ignored: mouse capture needs single-pad mode, but VICTORY_ONE_PAD=0 is set");
+            return false;
+        }
+        true
+    })
 }
 
 fn buttons() -> u8 {

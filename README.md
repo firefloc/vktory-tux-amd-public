@@ -146,7 +146,8 @@ switch (`VKB_*`, `UMEM_*`, `VICTORY_*`) is documented where it is read, and list
 Set `EXTRA_ENV=VICTORY_PC_CONTROLS=1` when running `tools/play.sh` to use the mouse with the
 existing keyboard pad. Mouse movement turns the camera, right-click maps to the left trigger,
 and left-click to the right trigger. F1 releases or recaptures the cursor. Alt-Tab releases it
-while the title is in the background. Use the default single-pad mode to mix these inputs with a controller.
+while the title is in the background. Capture works in the default single-pad mode, so you can
+mix these inputs with a controller. With `VICTORY_ONE_PAD=0`, capture stays off and a warning is logged.
 
 ## Contributing
 
