@@ -13,6 +13,8 @@
 # F9 in the game window marks a moment: a "vkback mark N" line in vk.log and the frame as <run>/shot-markN.png.
 set -euo pipefail
 . "$(dirname "$0")/lib.sh"
+. "$VKTORY_ROOT/tools/game-lock.sh"
+vktory_lock_game
 B=$(realpath -m "${1:-$VKTORY_BIN}")
 need "$B/victory.exe" "victory.exe (tools/build.sh)"
 need "$B/libvkback_unix.so" "libvkback_unix.so (tools/build.sh)"
@@ -24,7 +26,7 @@ D=$VKTORY_RUNS/$(date +%Y%m%d-%H%M%S)
 mkdir -p "$D"
 cat "$B/commit.txt" > "$D/build.txt" 2>/dev/null || true
 
-"$(dirname "$0")/store-warm.sh" "$B" > "$D/store-warm.txt" 2>&1 || echo "store warm failed (see $D/store-warm.txt); the run translates on its own"
+vktory_without_game_lock "$(dirname "$0")/store-warm.sh" "$B" > "$D/store-warm.txt" 2>&1 || echo "store warm failed (see $D/store-warm.txt); the run translates on its own"
 
 # The switches a run needs. Paths must be absolute: the title runs with another working directory.
 export VICTORY_UMEM_SO=$B/libvkback_unix.so
@@ -53,7 +55,7 @@ autopress() {
 }
 
 run() {
-    [ "${AUTOPRESS:-1}" = 1 ] && { autopress > "$D/autopress.txt" 2>&1 & }
+    [ "${AUTOPRESS:-1}" = 1 ] && { autopress > "$D/autopress.txt" 2>&1 {VKTORY_GAME_LOCK_FD}>&- & }
     local rc=0
     if [ -n "${RUN_SECS:-}" ] && [ "$RUN_SECS" != 0 ]; then
         timeout "$RUN_SECS" "$VKTORY_ROOT/tools/proton-run.sh" "$B/victory.exe" run "$VKTORY_GAME_DIR/$VKTORY_TITLE_EXE" --execute > "$D/log.txt" 2>&1 || rc=$?
@@ -62,7 +64,7 @@ run() {
     fi
     # On a line of its own: a killed run leaves the last log line cut.
     printf '\nEXIT %s\n' "$rc" >> "$D/log.txt"
-    WINEPREFIX=$VKTORY_PREFIX/pfx "$VKTORY_PROTON/files/bin/wineserver" -k || true
+    WINEPREFIX=$VKTORY_PREFIX/pfx "$VKTORY_PROTON/files/bin/wineserver" -k {VKTORY_GAME_LOCK_FD}>&- || true
     return "$rc"
 }
 
